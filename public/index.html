@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dev Wrapped — Backend</title>
+    <style>
+      body { font-family: system-ui, sans-serif; background: #0b0b0f; color: #fff; max-width: 640px; margin: 60px auto; padding: 0 20px; line-height: 1.6; }
+      h1 { font-size: 28px; }
+      code { background: #16161e; padding: 2px 6px; border-radius: 6px; }
+      a { color: #3ddc97; }
+    </style>
+  </head>
+  <body>
+    <h1>Dev Wrapped — Backend</h1>
+    <p>This site is API only. The frontend lives in a separate Netlify project.</p>
+    <p>Endpoints:</p>
+    <ul>
+      <li><code>GET /api/profile/:handle</code></li>
+      <li><code>POST /api/narrate</code></li>
+      <li><code>POST /api/wraps</code></li>
+      <li><code>GET /api/feed?limit=12</code></li>
+      <li><code>GET /api/globe</code></li>
+      <li><code>PUT /api/globe/entry</code> and <code>DELETE /api/globe/entry</code></li>
+    </ul>
+    <p>See <code>README.md</code> in the repo for setup, env vars, and the private-repos path.</p>
+  </body>
+</html>

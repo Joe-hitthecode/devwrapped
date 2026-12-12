@@ -1,0 +1,8 @@
+# Functions-only site: no frontend build. The `public/` folder is a tiny
+# placeholder page; the API lives in netlify/functions.
+[build]
+  publish = "public"
+  functions = "netlify/functions"
+
+[build.environment]
+  NODE_VERSION = "20"
