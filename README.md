@@ -13,6 +13,8 @@ Base URL after deploy: `https://<your-backend-site>.netlify.app`
 
 | Method | Path | What it does |
 |---|---|---|
+| GET | `/api/game/random-user` | GitRoulette draw, `Cache-Control: no-store`. `{valid:true, profile, statsPeriod}` or `{valid:false, username}`. GitHub failures are 429/502/504, never a miss. |
+| GET | `/api/game/user/:username` | GitRoulette profile by login (case-insensitive, returns canonical login). 400 malformed, 404 `{error:"GitHub user not found."}`, 429, 502, 504. Cached per login in `game_profiles` for 6h and for the current stats period. |
 | GET | `/api/profile/:handle` | Builds a `DevProfile` from GitHub (2026 contributions + public profile fields). Cached in `wraps` for 6 hours. 404 for an unknown user, 429 when GitHub rate-limits. |
 | POST | `/api/narrate` | Body `{handle}`. Returns `{personaLine, roasts:{gentle,honest,savage}, quest}` from the AI Gateway, cached in `wraps.narration`. Falls back to static text if the gateway fails. |
 | POST | `/api/wraps` | Body `{handle}`. Publishes the wrap, returns `{ownerToken}` once. The token is the only ownership proof — there is no login. |
@@ -105,6 +107,9 @@ stores it per user). That is a separate task — no OAuth is built here.
 | `GITHUB_TOKEN` | Yes | Fine-grained, read-only personal access token for public data. Add as a secret on Netlify. |
 | `OWNER_TOKEN_SALT` | Yes in production | Long random string used when hashing owner tokens. Changing it invalidates every existing token. |
 | `NETLIFY_DB_URL` | Injected | Netlify provides this to deployed functions. Set it locally when running the standalone seed script. |
+| `GAME_USER_POOL` | No | Comma-separated real GitHub logins for valid GitRoulette draws. Default: built-in list of ~50 well-known accounts. |
+| `GAME_MISS_RATE` | No | Chance (0-1) of an intentional miss. Default `0.25`. Misses use a generated, plausible username that is checked to be unclaimed. |
+| `GITHUB_TIMEOUT_MS` | No | GitHub request timeout. Default `8000`. |
 | `YEAR` | No | Defaults to `2026`. |
 | `FRONTEND_ORIGIN` | No (yes before public) | Comma-separated allowed CORS origins, e.g. `https://devwrapped.netlify.app`. Unset = `*` (prototype only). |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` | No — injected | Supplied by the Netlify AI Gateway. Never put keys in code. |

@@ -25,27 +25,44 @@ export class GitHubUpstreamError extends Error {
   }
 }
 
+/** The request to GitHub did not finish in time. Maps to HTTP 504. */
+export class GitHubTimeoutError extends GitHubUpstreamError {
+  constructor(message = 'GitHub took too long to respond.') {
+    super(message, 504);
+  }
+}
+
 const GITHUB_GRAPHQL = 'https://api.github.com/graphql';
+const GITHUB_TIMEOUT_MS = Number(process.env.GITHUB_TIMEOUT_MS) || 8000;
 
 interface GraphQLResponse<T> {
   data?: T;
   errors?: { type?: string; message: string }[];
 }
 
-async function graphql<T>(
+export async function graphql<T>(
   query: string,
   variables: Record<string, unknown>,
   token: string,
 ): Promise<T> {
-  const res = await fetch(GITHUB_GRAPHQL, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-      'User-Agent': 'dev-wrapped-backend',
-    },
-    body: JSON.stringify({ query, variables }),
-  });
+  let res: Response;
+  try {
+    res = await fetch(GITHUB_GRAPHQL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+        'User-Agent': 'dev-wrapped-backend',
+      },
+      body: JSON.stringify({ query, variables }),
+      signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
+    });
+  } catch (e) {
+    if (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError')) {
+      throw new GitHubTimeoutError();
+    }
+    throw new GitHubUpstreamError('Could not reach GitHub.', 502);
+  }
   if (res.status === 403 || res.status === 429) {
     const body = await res.text().catch(() => '');
     if (/rate limit/i.test(body)) {
@@ -56,12 +73,26 @@ async function graphql<T>(
   if (!res.ok) {
     throw new GitHubUpstreamError(`GitHub API returned ${res.status}.`, 502);
   }
-  const json = (await res.json()) as GraphQLResponse<T>;
+  let json: GraphQLResponse<T>;
+  try {
+    json = (await res.json()) as GraphQLResponse<T>;
+  } catch (e) {
+    if (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError')) {
+      throw new GitHubTimeoutError();
+    }
+    throw new GitHubUpstreamError('GitHub returned an unreadable response.', 502);
+  }
   if (json.errors?.length) {
     if (json.errors.some((e) => e.type === 'RATE_LIMITED')) {
       throw new GitHubRateLimitError('GitHub rate limit reached. Try again in a few minutes.');
     }
-    throw new GitHubUpstreamError(json.errors.map((e) => e.message).join('; '), 502);
+    // A missing user comes back as data.user = null plus a NOT_FOUND error.
+    // Let the caller see the null and raise its own not-found.
+    const real = json.errors.filter((e) => e.type !== 'NOT_FOUND');
+    if (real.length > 0 || !json.data) {
+      if (real.length === 0) throw new GitHubNotFoundError('GitHub resource not found.');
+      throw new GitHubUpstreamError(real.map((e) => e.message).join('; '), 502);
+    }
   }
   if (!json.data) {
     throw new GitHubUpstreamError('GitHub API returned no data.', 502);
