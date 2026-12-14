@@ -3,7 +3,7 @@
 // The prompt is built from the stored profile numbers only. All three
 // intensities are generated in a single AI Gateway call and the result is
 // cached in wraps.narration. On AI failure, static text is returned.
-import { getSql, ensureSchema } from '../../lib/db.js';
+import { getSql } from '../../lib/db.js';
 import { generateNarration } from '../../lib/ai.js';
 import { validateHandle } from '../../lib/github.js';
 import { preflight } from '../../lib/cors.js';
@@ -26,7 +26,6 @@ export default async (req: Request): Promise<Response> => {
   }
 
   try {
-    await ensureSchema();
     const sql = getSql();
     const rows = (await sql`
       SELECT profile, narration FROM wraps

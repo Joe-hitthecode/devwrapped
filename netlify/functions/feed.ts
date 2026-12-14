@@ -1,6 +1,6 @@
 // GET /api/feed?limit=12 — latest published wraps as FeedPerson[].
 // Default limit 12, max 50.
-import { getSql, ensureSchema } from '../../lib/db.js';
+import { getSql } from '../../lib/db.js';
 import { preflight } from '../../lib/cors.js';
 import { json, error } from '../../lib/http.js';
 import type { FeedPerson } from '../../lib/types.js';
@@ -20,7 +20,6 @@ export default async (req: Request): Promise<Response> => {
   }
 
   try {
-    await ensureSchema();
     const sql = getSql();
     const rows = (await sql`
       SELECT

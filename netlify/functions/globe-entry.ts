@@ -4,7 +4,7 @@
 //
 // DELETE /api/globe/entry — same token check, removes the pin.
 // Body {handle}, or ?handle= as a fallback. Returns {removed: true}.
-import { getSql, ensureSchema } from '../../lib/db.js';
+import { getSql } from '../../lib/db.js';
 import type { Sql } from '../../lib/db.js';
 import { verifyOwnerToken } from '../../lib/auth.js';
 import { validateHandle } from '../../lib/github.js';
@@ -56,7 +56,6 @@ export default async (req: Request): Promise<Response> => {
   }
 
   try {
-    await ensureSchema();
     const sql = getSql();
 
     if (req.method === 'PUT') {

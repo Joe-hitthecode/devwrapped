@@ -4,7 +4,7 @@
 // client keeps it in localStorage; there is no login, so the token is
 // the only ownership proof. Re-publishing generates a NEW token and
 // invalidates the old one.
-import { getSql, ensureSchema } from '../../lib/db.js';
+import { getSql } from '../../lib/db.js';
 import { generateOwnerToken, hashOwnerToken } from '../../lib/auth.js';
 import { validateHandle } from '../../lib/github.js';
 import { preflight } from '../../lib/cors.js';
@@ -26,7 +26,6 @@ export default async (req: Request): Promise<Response> => {
   }
 
   try {
-    await ensureSchema();
     const sql = getSql();
     const rows = (await sql`
       SELECT handle FROM wraps WHERE handle = ${handle} AND year = ${YEAR}

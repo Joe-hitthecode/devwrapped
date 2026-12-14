@@ -1,7 +1,7 @@
 // GET /api/globe — globe stats, top countries, all pinned devs, and the
 // top-50 leaderboard, all computed with SQL aggregates. Lat/lng stay
 // client-side (scatter() from the country code).
-import { getSql, ensureSchema } from '../../lib/db.js';
+import { getSql } from '../../lib/db.js';
 import { preflight } from '../../lib/cors.js';
 import { json, error } from '../../lib/http.js';
 import type { GlobeDev, GlobeResponse } from '../../lib/types.js';
@@ -16,7 +16,6 @@ export default async (req: Request): Promise<Response> => {
     'Cache-Control': 'public, max-age=30, stale-while-revalidate=120',
   };
   try {
-    await ensureSchema();
     const sql = getSql();
 
     const statsRows = (await sql`

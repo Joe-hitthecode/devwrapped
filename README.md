@@ -3,8 +3,8 @@
 Backend only. No frontend lives in this repo. The frontend is a separate
 Netlify project and calls this API over HTTPS.
 
-Stack: Netlify Functions v2 (TypeScript, Node 20), Netlify AI Gateway
-(Anthropic), Netlify Database (Postgres via `@netlify/neon`), GitHub
+Stack: Netlify Functions v2 (TypeScript, Node 22), Netlify AI Gateway
+(Anthropic), Netlify Database (Postgres via `@netlify/database`), GitHub
 GraphQL for real 2026 contribution data.
 
 ## Endpoints
@@ -53,24 +53,14 @@ and weekend <= 20%), otherwise Steady Machine.
 
 ## Database
 
-Netlify Database is fully managed Postgres. Creating it in the
-dashboard provisions it and sets `NETLIFY_DATABASE_URL` on the site.
-Storage is currently free; compute and bandwidth consume credits.
+Netlify provisions Postgres when this project deploys on a credit-based
+plan. It supplies the database connection to the functions for the current
+deploy. Browse the tables under **Data & Storage → Database → View/edit**
+in the Netlify project.
 
-Schema is managed the documented Netlify way, in two layers:
-
-1. **Migrations (primary).** `netlify/database/migrations/` holds
-   `0001_create_wraps_globe.sql` and `0002_create_podcast_tables.sql`.
-   Netlify applies them automatically just before a production deploy
-   is published, and on every deploy preview against that preview's
-   own database branch, so the schema can never drift from the code.
-   A failed migration blocks the deploy. New schema always goes in a
-   new numbered migration file first.
-2. **Runtime fallback.** `ensureSchema()` in `lib/db.ts` runs the
-   same `CREATE TABLE IF NOT EXISTS` statements at the start of every
-   function that touches the database. This covers local dev
-   (`netlify dev` does not run deploy-time migrations) and is a
-   harmless no-op once the migrations have run.
+`netlify/database/migrations/` holds the schema. Netlify applies pending
+migrations before publishing production deploys and on each deploy
+preview's database branch. Add schema changes as new numbered migrations.
 
 - `wraps` — one row per handle: full profile JSON, narration JSON,
   commits, repos, published flag, owner hash.
@@ -91,10 +81,10 @@ feed have content before any real user publishes. Safe to re-run
 (upserts only, same set every time). Sample rows are marked published
 with a placeholder owner hash of `seed`.
 
-```bash
-# after `netlify link`, with the database created:
-NETLIFY_DATABASE_URL=postgres://... npm run seed
-```
+After migrations have run, copy the target branch's connection string
+from **Data & Storage → Database**. Set `NETLIFY_DB_URL` in your local
+environment and run `npm run seed`. The script writes to the branch in
+that connection string.
 
 ## Private repos — later, not now
 
@@ -114,7 +104,7 @@ stores it per user). That is a separate task — no OAuth is built here.
 |---|---|---|
 | `GITHUB_TOKEN` | Yes | Fine-grained, read-only personal access token for public data. Add as a secret on Netlify. |
 | `OWNER_TOKEN_SALT` | Yes in production | Long random string used when hashing owner tokens. Changing it invalidates every existing token. |
-| `NETLIFY_DATABASE_URL` | Yes | Set automatically when you create the Netlify Database. |
+| `NETLIFY_DB_URL` | Injected | Netlify provides this to deployed functions. Set it locally when running the standalone seed script. |
 | `YEAR` | No | Defaults to `2026`. |
 | `FRONTEND_ORIGIN` | No (yes before public) | Comma-separated allowed CORS origins, e.g. `https://devwrapped.netlify.app`. Unset = `*` (prototype only). |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` | No — injected | Supplied by the Netlify AI Gateway. Never put keys in code. |
@@ -122,7 +112,7 @@ stores it per user). That is a separate task — no OAuth is built here.
 ## Netlify setup — exact checklist
 
 1. **Create the site.** In the Netlify dashboard: Add new site → Import an
-   existing project (or drag-and-drop this folder). This repo has no
+   existing project. This repo has no
    frontend build; `netlify.toml` sets `publish = "public"` and
    `functions = "netlify/functions"`. Build command: none needed
    (leave it empty). If Netlify asks for one, use `npm run build`
@@ -135,14 +125,8 @@ stores it per user). That is a separate task — no OAuth is built here.
    Confirm the model ID `claude-sonnet-5-5` in the AI Gateway model
    list — if the gateway lists a different ID, update `MODEL` in
    `lib/ai.ts`.
-3. **Database.** Project → Database tab → create a Netlify Database
-   (or run `npx netlify db init`). This provisions Postgres and sets
-   `NETLIFY_DATABASE_URL` on the site. The tables are created by the
-   migrations in `netlify/database/migrations/` — Netlify applies them
-   automatically just before the production deploy is published, and
-   on every deploy preview against its own database branch. No manual
-   SQL is needed; `ensureSchema()` in `lib/db.ts` is only the local-dev
-   fallback.
+3. **Database.** On a credit-based plan, the next deploy provisions
+   Netlify Database and applies the migrations automatically.
 4. **Environment variables.** Site settings → Environment variables:
    `GITHUB_TOKEN` (secret, fine-grained read-only PAT for public data),
    `OWNER_TOKEN_SALT` (long random string, keep it safe), `YEAR=2026`
@@ -151,9 +135,9 @@ stores it per user). That is a separate task — no OAuth is built here.
    `https://<site>.netlify.app/api/...`.
 6. **Seed (optional but recommended).** Run the seed so the globe and
    feed are not empty before the first real publish:
-   `netlify link` once, then `NETLIFY_DATABASE_URL=... npm run seed`
-   (or `npx netlify dev -- npm run seed` after linking).
-7. **Test.** `curl https://<site>.netlify.app/api/profile/torvalds`
+   follow the seed steps above for the target database branch.
+7. **Test.** `GET /api/feed` returns `[]` on a fresh, unseeded database.
+   `curl https://<site>.netlify.app/api/profile/torvalds`
    should return a full `DevProfile`. Then POST `/api/narrate` with
    `{"handle":"torvalds"}`, POST `/api/wraps`, and GET `/api/globe`.
 8. **Cost control.** Put a spending cap or alert on AI Gateway usage.
@@ -167,9 +151,12 @@ stores it per user). That is a separate task — no OAuth is built here.
 npm install
 npm run build        # tsc --noEmit
 npm run smoke        # pure-helper checks, no DB/GitHub/AI needed
-netlify link         # once, so `netlify dev` pulls env vars + database URL
-netlify dev          # serves the API locally with env vars
+netlify link         # link to the backend project to load its environment variables
+netlify dev          # starts the API and a local database
 ```
+
+With `netlify dev` running, run `netlify database migrations apply` in a
+second terminal before calling the API.
 
 Live verification (real GitHub data, real AI Gateway, real database)
 can only happen after the Netlify setup above — there are no
@@ -184,5 +171,5 @@ netlify/database/migrations/  0001_create_wraps_globe.sql  0002_create_podcast_t
 lib/                 db.ts  github.ts  ai.ts  auth.ts  cors.ts  http.ts  types.ts  seed-data.ts
 scripts/             seed.ts  smoke-test.ts
 public/index.html    placeholder page (API-only site)
-netlify.toml         functions dir + publish dir + Node 20
+netlify.toml         functions dir + publish dir + Node 22
 ```

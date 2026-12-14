@@ -2,14 +2,11 @@
 // `wraps` and `globe_entries` so the globe and feed have content before
 // any real user publishes.
 //
-// Run with the database URL set (locally after `netlify link`, or with
-// the URL from the Netlify dashboard):
-//   NETLIFY_DATABASE_URL=postgres://... npm run seed
-// or, with env loaded from a local .env file:
-//   npx netlify dev -- npm run seed   (netlify link first)
+// Run after migrations, with the target Netlify Database connection string:
+//   NETLIFY_DB_URL=postgres://... npm run seed
 //
 // Safe to re-run: deterministic data, upserts only.
-import { getSql, ensureSchema } from '../lib/db.js';
+import { getDatabase } from '@netlify/database';
 import { buildSeedDevs } from '../lib/seed-data.js';
 import { staticNarration } from '../lib/ai.js';
 import type { DevProfile } from '../lib/types.js';
@@ -58,28 +55,31 @@ function seedProfile(dev: ReturnType<typeof buildSeedDevs>[number]): DevProfile 
 }
 
 async function main(): Promise<void> {
-  if (!process.env.NETLIFY_DATABASE_URL) {
-    console.error('NETLIFY_DATABASE_URL is not set. See README.md for how to run the seed.');
+  if (!process.env.NETLIFY_DB_URL) {
+    console.error('NETLIFY_DB_URL is not set. See README.md for how to run the seed.');
     process.exit(1);
   }
-  await ensureSchema();
-  const sql = getSql();
+  const { sql, pool } = getDatabase();
   const devs = buildSeedDevs();
-  for (const dev of devs) {
-    const profile = seedProfile(dev);
-    await sql`
-      INSERT INTO wraps (handle, year, profile, commits, repos, published, updated_at)
-      VALUES (${dev.handle}, ${YEAR}, ${JSON.stringify(profile)}::jsonb, ${dev.commits}, ${dev.repos}, true, now())
-      ON CONFLICT (handle) DO UPDATE SET
-        profile = EXCLUDED.profile,
-        commits = EXCLUDED.commits,
-        repos = EXCLUDED.repos,
-        published = true,
-        updated_at = now()`;
-    await sql`
-      INSERT INTO globe_entries (handle, country, owner_hash, updated_at)
-      VALUES (${dev.handle}, ${dev.country}, 'seed', now())
-      ON CONFLICT (handle) DO UPDATE SET country = EXCLUDED.country, updated_at = now()`;
+  try {
+    for (const dev of devs) {
+      const profile = seedProfile(dev);
+      await sql`
+        INSERT INTO wraps (handle, year, profile, commits, repos, published, updated_at)
+        VALUES (${dev.handle}, ${YEAR}, ${JSON.stringify(profile)}::jsonb, ${dev.commits}, ${dev.repos}, true, now())
+        ON CONFLICT (handle) DO UPDATE SET
+          profile = EXCLUDED.profile,
+          commits = EXCLUDED.commits,
+          repos = EXCLUDED.repos,
+          published = true,
+          updated_at = now()`;
+      await sql`
+        INSERT INTO globe_entries (handle, country, owner_hash, updated_at)
+        VALUES (${dev.handle}, ${dev.country}, 'seed', now())
+        ON CONFLICT (handle) DO UPDATE SET country = EXCLUDED.country, updated_at = now()`;
+    }
+  } finally {
+    await pool.end();
   }
   console.log(`Seeded ${devs.length} sample developers into wraps + globe_entries.`);
 }

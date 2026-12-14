@@ -5,7 +5,7 @@
 // GraphQL call only, so the user's private contributions count. It is
 // never stored and never logged. The frontend does not send it yet.
 import type { Context } from '@netlify/functions';
-import { getSql, ensureSchema } from '../../lib/db.js';
+import { getSql } from '../../lib/db.js';
 import {
   fetchGitHubProfile,
   validateHandle,
@@ -35,7 +35,6 @@ export default async (req: Request, context: Context): Promise<Response> => {
 
   let cached: { profile: DevProfile; updated_at: string } | null = null;
   try {
-    await ensureSchema();
     const sql = getSql();
     const rows = (await sql`
       SELECT profile, updated_at FROM wraps
