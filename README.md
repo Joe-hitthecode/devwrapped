@@ -13,6 +13,7 @@ Base URL after deploy: `https://<your-backend-site>.netlify.app`
 
 | Method | Path | What it does |
 |---|---|---|
+| GET | `/api/top-language?limit=5` | Most common top language across published wraps (`wraps.profile.topLang`). Returns `{topLanguage, languages:[{language,devs}], totalDevs}`; `topLanguage` is `null` when no wraps are published. Limit 1-25, default 5. Cached 30s. |
 | GET | `/api/game/random-user` | GitRoulette draw, `Cache-Control: no-store`. `{valid:true, profile, statsPeriod}` or `{valid:false, username}`. GitHub failures are 429/502/504, never a miss. |
 | GET | `/api/game/user/:username` | GitRoulette profile by login (case-insensitive, returns canonical login). 400 malformed, 404 `{error:"GitHub user not found."}`, 429, 502, 504. Cached per login in `game_profiles` for 6h and for the current stats period. |
 | GET | `/api/profile/:handle` | Builds a `DevProfile` from GitHub (2026 contributions + public profile fields). Cached in `wraps` for 6 hours. 404 for an unknown user, 429 when GitHub rate-limits. |
