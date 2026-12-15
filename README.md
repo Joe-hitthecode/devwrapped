@@ -16,6 +16,7 @@ Base URL after deploy: `https://<your-backend-site>.netlify.app`
 | GET | `/api/top-language?limit=5` | Most common top language across published wraps (`wraps.profile.topLang`). Returns `{topLanguage, languages:[{language,devs}], totalDevs}`; `topLanguage` is `null` when no wraps are published. Limit 1-25, default 5. Cached 30s. |
 | GET | `/api/game/random-user` | GitRoulette draw, `Cache-Control: no-store`. `{valid:true, profile, statsPeriod}` or `{valid:false, username}`. GitHub failures are 429/502/504, never a miss. |
 | GET | `/api/game/user/:username` | GitRoulette profile by login (case-insensitive, returns canonical login). 400 malformed, 404 `{error:"GitHub user not found."}`, 429, 502, 504. Cached per login in `game_profiles` for 6h and for the current stats period. |
+| POST | `/api/game/results` | Requires `X-Game-Player`. Accepts `{gameId, outcome, score}`. Returns 201 on first insert or 200 for a duplicate. |
 | GET | `/api/profile/:handle` | Builds a `DevProfile` from GitHub (2026 contributions + public profile fields). Includes the AI persona and narration. Cached in `wraps` for 6 hours. 404 for an unknown user, 429 when GitHub rate-limits. |
 | POST | `/api/narrate` | Body `{handle}`. Returns `{persona, personaLine, roasts:{gentle,honest,savage}, quest, aiGenerated}`. Retries AI after a temporary fallback. For legacy profiles, GET the profile first. |
 | POST | `/api/wraps` | Body `{handle}`. Publishes the wrap, returns `{ownerToken}` once. The token is the only ownership proof — there is no login. |
@@ -70,6 +71,19 @@ preview's database branch. Add schema changes as new numbered migrations.
 - `repo_personas` stores the first successful AI persona and narration per GitHub user ID, top repository ID and wrap year. An empty repository ID groups profiles without a top repo. Returning to a previous top repo restores its original text, including any numbers quoted at generation time.
 - `globe_entries` — one row per pinned handle: country + owner hash.
 - `game_profiles` — GitRoulette profile cache, one row per lowercased login.
+
+- `game_players` stores one row per hashed browser ID, the latest self-declared GitHub username and first/last activity timestamps.
+- `game_lookups` records successful profile requests (including cache hits) and random misses. The source is `search`, `self` or `random`. Unknown manual searches and upstream errors are excluded. Logging is best effort during database outages.
+- `game_results` stores the first submitted outcome and score per browser and game ID.
+- `game_player_stats` is a view of games played, wins, losses, current and best win streaks, high score and last game time. Results are client-reported and unsuitable for a verified leaderboard.
+
+### GitRoulette frontend integration
+
+Existing clients can continue using both GET endpoints. They log anonymous searches and draws. Historical cache rows have no reliable source and are left unchanged.
+
+1. Generate a UUID v4 with `crypto.randomUUID()` once per browser profile and persist it in local storage. Send it in `X-Game-Player` on game requests. Only the hash is stored. Clearing storage creates a new player. Shared browsers can represent multiple people.
+2. Use `GET /api/game/user/alice?self=true` only when the player explicitly identifies the account as theirs. This requires the header and does not verify GitHub ownership. Use the plain URL for any other search. Random draws use `GET /api/game/random-user`.
+3. For each completed game send `POST /api/game/results` with the header, JSON content type and a body such as `{"gameId":"fbb5c26a-e456-42c6-86ab-e65db8bb9001","outcome":"win","score":42}`. Use a new UUID v4 per game and reuse it on retries. Outcomes are `win` or `loss`. Scores are integers from 0 through 2147483647. A duplicate returns `{"recorded":false}` and leaves the first result intact.
 
 The AI podcast feature was cancelled. Migration 0004 drops the unused
 `podcast_messages` and `rate_limits` tables.

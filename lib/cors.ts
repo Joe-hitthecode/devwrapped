@@ -22,7 +22,7 @@ export function corsHeaders(request: Request): Record<string, string> {
     allowed.length === 0 ? '*' : allowed.includes(origin) ? origin : allowed[0];
   return {
     'Access-Control-Allow-Origin': allowOrigin,
-    'Access-Control-Allow-Headers': 'Content-Type, X-Owner-Token, X-GitHub-Token',
+    'Access-Control-Allow-Headers': 'Content-Type, X-Owner-Token, X-GitHub-Token, X-Game-Player',
     'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
     Vary: 'Origin',
   };

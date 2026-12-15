@@ -4,6 +4,8 @@ process.env.GITHUB_TOKEN = 'test-token';
 process.env.FRONTEND_ORIGIN = 'https://devwrapui.netlify.app';
 process.env.GAME_MISS_RATE = '0.5';
 
+import results from '../netlify/functions/game-results.js';
+import { playerHash } from '../lib/game-activity.js';
 import randomUser from '../netlify/functions/game-random-user.js';
 import gameUser from '../netlify/functions/game-user.js';
 import { generateName, isValidLogin, loadMissRate, loadPool } from '../lib/game-names.js';
@@ -69,6 +71,26 @@ check('generator: has hyphen, digits, caps, leet',
   names.some((n) => n.includes('-')) && names.some((n) => /\d/.test(n)) && names.some((n) => /[A-Z]/.test(n)));
 
 // ---- /api/game/user/:username ---------------------------------------------------------
+const playerId = crypto.randomUUID();
+const headers = { ...ORIGIN, 'X-Game-Player': playerId };
+const gameRequest = (id: string) => new Request('https://x.test/api/game/random-user', {
+  headers: { 'X-Game-Player': id },
+});
+const hash = playerHash(gameRequest(playerId));
+check('player ID is hashed and case insensitive', hash?.length === 64 && hash === playerHash(gameRequest(playerId.toUpperCase())));
+check('invalid player ID rejected', (await randomUser(gameRequest('invalid'))).status === 400);
+check('self requires player ID', (await gameUser(get('/api/game/user/torvalds?self=true'), { params: {} } as never)).status === 400);
+const preflight = await randomUser(new Request('https://x.test/api/game/random-user', { method: 'OPTIONS', headers: ORIGIN }));
+check('CORS permits player header', !!preflight.headers.get('access-control-allow-headers')?.includes('X-Game-Player'));
+const submit = (body: object, h: HeadersInit = headers) => results(new Request('https://x.test/api/game/results', {
+  method: 'POST', headers: h, body: JSON.stringify(body),
+}));
+const game = { gameId: crypto.randomUUID(), outcome: 'win', score: 5 };
+check('results require player ID', (await submit(game, {})).status === 400);
+for (const invalid of [{ gameId: 'bad' }, { outcome: 'unknown' }, { score: -1 }, { score: 1.5 }]) {
+  check('results reject invalid ' + Object.keys(invalid)[0], (await submit({ ...game, ...invalid })).status === 400);
+}
+
 let res = await user('TORVALDS');
 let body = await res.json() as { valid: boolean; profile: Record<string, unknown>; statsPeriod: unknown };
 check('user: 200', res.status === 200);
