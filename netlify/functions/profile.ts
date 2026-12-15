@@ -5,6 +5,7 @@
 // GraphQL call only, so the user's private contributions count. It is
 // never stored and never logged. The frontend does not send it yet.
 import type { Context } from '@netlify/functions';
+import { resolvePersona } from '../../lib/persona.js';
 import { getSql } from '../../lib/db.js';
 import {
   fetchGitHubProfile,
@@ -41,7 +42,7 @@ export default async (req: Request, context: Context): Promise<Response> => {
       WHERE handle = ${handle} AND year = ${YEAR}
     `) as { profile: DevProfile; updated_at: string }[];
     cached = rows[0] ?? null;
-    if (cached?.profile && Date.now() - new Date(cached.updated_at).getTime() < CACHE_MS) {
+    if (cached?.profile?.developerId && Date.now() - new Date(cached.updated_at).getTime() < CACHE_MS) {
       return json(req, cached.profile);
     }
 
@@ -54,12 +55,16 @@ export default async (req: Request, context: Context): Promise<Response> => {
         'GitHub is not configured on this backend (GITHUB_TOKEN is missing).',
       );
     }
-    const profile = await fetchGitHubProfile(handle, token, YEAR);
+    const stats = await fetchGitHubProfile(handle, token, YEAR);
+    const narration = await resolvePersona(sql, stats, YEAR);
+    const profile = narration ? { ...stats, ...narration, aiGenerated: true } : stats;
     await sql`
-      INSERT INTO wraps (handle, year, profile, commits, repos, updated_at)
-      VALUES (${handle}, ${YEAR}, ${JSON.stringify(profile)}::jsonb, ${profile.commits}, ${profile.repos}, now())
+      INSERT INTO wraps (handle, year, profile, narration, commits, repos, updated_at)
+      VALUES (${handle}, ${YEAR}, ${JSON.stringify(profile)}::jsonb, ${narration && JSON.stringify(narration)}::jsonb, ${profile.commits}, ${profile.repos}, now())
       ON CONFLICT (handle) DO UPDATE SET
+        year = EXCLUDED.year,
         profile = EXCLUDED.profile,
+        narration = EXCLUDED.narration,
         commits = EXCLUDED.commits,
         repos = EXCLUDED.repos,
         updated_at = now()`;

@@ -1,4 +1,4 @@
-// GitHub GraphQL client + deterministic persona derivation.
+// GitHub GraphQL client + fallback persona derivation.
 //
 // Public data only by default (server GITHUB_TOKEN). The profile endpoint
 // also accepts an optional X-GitHub-Token header, used for that one call
@@ -163,6 +163,7 @@ interface ContributionDay {
 
 interface UserData {
   user: {
+    id: string;
     login: string;
     name: string | null;
     avatarUrl: string;
@@ -180,7 +181,7 @@ interface UserData {
         weeks: { contributionDays: ContributionDay[] }[];
       };
       commitContributionsByRepository: {
-        repository: RepoNode;
+        repository: RepoNode & { id: string; owner: { login: string } };
         contributions: { totalCount: number };
       }[];
     };
@@ -190,6 +191,7 @@ interface UserData {
 const USER_QUERY = `
   query UserProfile($login: String!, $from: DateTime!, $to: DateTime!) {
     user(login: $login) {
+      id
       login
       name
       avatarUrl
@@ -210,7 +212,7 @@ const USER_QUERY = `
           weeks { contributionDays { date contributionCount } }
         }
         commitContributionsByRepository(maxRepositories: 100) {
-          repository { name stargazerCount forkCount primaryLanguage { name } }
+          repository { id owner { login } name stargazerCount forkCount primaryLanguage { name } }
           contributions { totalCount }
         }
       }
@@ -218,12 +220,12 @@ const USER_QUERY = `
   }`;
 
 const HISTORY_QUERY = `
-  query RepoHistory($owner: String!, $name: String!, $from: GitTimestamp!, $to: GitTimestamp!) {
+  query RepoHistory($author: ID!, $owner: String!, $name: String!, $from: GitTimestamp!, $to: GitTimestamp!) {
     repository(owner: $owner, name: $name) {
       defaultBranchRef {
         target {
           ... on Commit {
-            history(first: 100, since: $from, until: $to) {
+            history(first: 100, author: { id: $author }, since: $from, until: $to) {
               nodes { committedDate }
             }
           }
@@ -352,7 +354,7 @@ export async function fetchGitHubProfile(
             target: { history: { nodes: { committedDate: string }[] } };
           } | null;
         } | null;
-      }>(HISTORY_QUERY, { owner: handle, name: topRepo, from, to }, token);
+      }>(HISTORY_QUERY, { author: user.id, owner: byRepo[0].repository.owner.login, name: topRepo, from, to }, token);
       const dates = hist.repository?.defaultBranchRef?.target.history.nodes ?? [];
       if (dates.length > 0) {
         let night = 0;
@@ -372,13 +374,14 @@ export async function fetchGitHubProfile(
     }
   }
 
-  const persona = derivePersona({
+  const activity = {
     nightShare,
     weekendShare,
     burstRatio,
     busiestDay: busiestDay.n,
     weekdayDayShare,
-  });
+  };
+  const persona = derivePersona(activity);
 
   const displayName = user.name?.trim() || handle;
   const busyDate = busiestDay.date
@@ -387,6 +390,10 @@ export async function fetchGitHubProfile(
 
   const base = {
     key: handle,
+    developerId: user.id,
+    topRepoId: byRepo[0]?.repository.id ?? '',
+    activity,
+    aiGenerated: false,
     name: displayName,
     handle,
     initials: initialsFor(displayName, handle),

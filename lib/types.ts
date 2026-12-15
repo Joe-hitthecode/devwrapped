@@ -11,6 +11,10 @@ export interface Narration {
 }
 
 export interface DevProfile {
+  developerId?: string;
+  topRepoId?: string;
+  activity?: import('./github.js').PersonaSignals;
+  aiGenerated?: boolean;
   key: string;
   name: string;
   handle: string;

@@ -16,8 +16,8 @@ Base URL after deploy: `https://<your-backend-site>.netlify.app`
 | GET | `/api/top-language?limit=5` | Most common top language across published wraps (`wraps.profile.topLang`). Returns `{topLanguage, languages:[{language,devs}], totalDevs}`; `topLanguage` is `null` when no wraps are published. Limit 1-25, default 5. Cached 30s. |
 | GET | `/api/game/random-user` | GitRoulette draw, `Cache-Control: no-store`. `{valid:true, profile, statsPeriod}` or `{valid:false, username}`. GitHub failures are 429/502/504, never a miss. |
 | GET | `/api/game/user/:username` | GitRoulette profile by login (case-insensitive, returns canonical login). 400 malformed, 404 `{error:"GitHub user not found."}`, 429, 502, 504. Cached per login in `game_profiles` for 6h and for the current stats period. |
-| GET | `/api/profile/:handle` | Builds a `DevProfile` from GitHub (2026 contributions + public profile fields). Cached in `wraps` for 6 hours. 404 for an unknown user, 429 when GitHub rate-limits. |
-| POST | `/api/narrate` | Body `{handle}`. Returns `{personaLine, roasts:{gentle,honest,savage}, quest}` from the AI Gateway, cached in `wraps.narration`. Falls back to static text if the gateway fails. |
+| GET | `/api/profile/:handle` | Builds a `DevProfile` from GitHub (2026 contributions + public profile fields). Includes the AI persona and narration. Cached in `wraps` for 6 hours. 404 for an unknown user, 429 when GitHub rate-limits. |
+| POST | `/api/narrate` | Body `{handle}`. Returns `{persona, personaLine, roasts:{gentle,honest,savage}, quest, aiGenerated}`. Retries AI after a temporary fallback. For legacy profiles, GET the profile first. |
 | POST | `/api/wraps` | Body `{handle}`. Publishes the wrap, returns `{ownerToken}` once. The token is the only ownership proof — there is no login. |
 | GET | `/api/feed?limit=12` | Latest published wraps as `FeedPerson[]`. Default 12, max 50. |
 | GET | `/api/globe` | Globe stats, top 20 countries, all pinned devs, top-50 leaderboard. `Cache-Control: public, max-age=30, stale-while-revalidate=120`. |
@@ -67,14 +67,12 @@ preview's database branch. Add schema changes as new numbered migrations.
 
 - `wraps` — one row per handle: full profile JSON, narration JSON,
   commits, repos, published flag, owner hash.
+- `repo_personas` stores the first successful AI persona and narration per GitHub user ID, top repository ID and wrap year. An empty repository ID groups profiles without a top repo. Returning to a previous top repo restores its original text, including any numbers quoted at generation time.
 - `globe_entries` — one row per pinned handle: country + owner hash.
-- `podcast_messages` — **schema ready, logic coming later.** Stores
-  podcast guest/host exchanges (handle, topic 0–4, host byte/nova/pip,
-  role guest/host, text) so history persists when the podcast logic
-  lands. No endpoint uses it yet.
-- `rate_limits` — **schema ready, logic coming later.** Small table for
-  the podcast endpoint's per-IP-plus-handle rate limit (10 per minute).
-  No endpoint uses it yet.
+- `game_profiles` — GitRoulette profile cache, one row per lowercased login.
+
+The AI podcast feature was cancelled. Migration 0004 drops the unused
+`podcast_messages` and `rate_limits` tables.
 
 ## Seed data
 
@@ -147,9 +145,9 @@ stores it per user). That is a separate task — no OAuth is built here.
    should return a full `DevProfile`. Then POST `/api/narrate` with
    `{"handle":"torvalds"}`, POST `/api/wraps`, and GET `/api/globe`.
 8. **Cost control.** Put a spending cap or alert on AI Gateway usage.
-   `/api/narrate` is the only LLM call and its result is cached per
-   handle, so cost stays bounded — but the endpoint is public, so the
-   cap matters.
+   Public profile requests can trigger AI generation. When the gateway fails,
+   the profile uses temporary rule-based text with `aiGenerated: false`.
+   POST `/api/narrate` to retry or wait for the profile cache to expire.
 
 ## Local development
 
@@ -173,7 +171,7 @@ live services.
 
 ```
 netlify/functions/   profile.ts  narrate.ts  wraps.ts  feed.ts  globe.ts  globe-entry.ts
-netlify/database/migrations/  0001_create_wraps_globe.sql  0002_create_podcast_tables.sql
+netlify/database/migrations/  0001 … 0004 (0002 podcast tables, dropped by 0004)
 lib/                 db.ts  github.ts  ai.ts  auth.ts  cors.ts  http.ts  types.ts  seed-data.ts
 scripts/             seed.ts  smoke-test.ts
 public/index.html    placeholder page (API-only site)
